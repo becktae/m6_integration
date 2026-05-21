@@ -9,6 +9,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+# .env를 crew 모듈 import 전에 먼저 로드해 LLM 환경변수를 반영한다
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
 # m6 패키지 import 경로 설정
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -40,8 +43,8 @@ def main() -> int:
     args = parse_args()
     load_dotenv()
 
-    if not os.getenv("OPENAI_API_KEY"):
-        print("[ERROR] OPENAI_API_KEY 환경변수가 필요합니다.")
+    if not os.getenv("GOOGLE_API_KEY") and not os.getenv("OPENAI_API_KEY", "").startswith("sk-"):
+        print("[ERROR] GOOGLE_API_KEY 환경변수가 필요합니다.")
         return 1
 
     # 추적 ID 생성

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import List, Dict, Any
 
 import requests
-from crewai_tools import tool
+from crewai.tools import tool
 
 
 @tool("Diff Reader")

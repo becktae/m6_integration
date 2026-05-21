@@ -9,7 +9,7 @@ import subprocess
 import json
 from typing import List, Optional
 
-from crewai_tools import tool
+from crewai.tools import tool
 
 
 # MCP 서버 호출 헬퍼
