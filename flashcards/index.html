@@ -61,9 +61,10 @@
       <option value="ko">뜻 → 중국어</option>
     </select>
     <select id="filter" aria-label="범위">
-      <option value="all">전체 단어</option>
-      <option value="unknown">아직 안 외운 단어</option>
+      <option value="unknown">외울 단어 (외운 것 제외)</option>
+      <option value="known">✓ 외운 단어</option>
       <option value="marked">몰라요 표시한 단어</option>
+      <option value="all">전체 단어 (외운 것 포함)</option>
       <optgroup id="myGroups" label="내 단어장"></optgroup>
     </select>
     <button id="shuffle">섞어서 다시 시작</button>
@@ -90,8 +91,9 @@
   <div class="row"><button id="speakEx">🔊 예문 듣기</button></div>
   <div class="row two">
     <button id="no">몰라요 (1)</button>
-    <button id="yes">알아요 (2)</button>
+    <button id="yes">✓ 외웠어요 (2)</button>
   </div>
+  <div class="row"><button id="undo" disabled>↩ 되돌리기</button></div>
   <div class="row"><button id="reset">외움·모름 기록 초기화</button></div>
   <div id="note"></div>
 </main>
@@ -3625,14 +3627,23 @@ function inCategory() {
   return WORDS.filter(w => c ? w.category === c : w.category.startsWith("HSK"));
 }
 
+// 외운 단어는 "외운 단어"·"전체 단어" 보기에서만 나온다
+function inView(w) {
+  const filter = $("filter").value;
+  if (filter === "all") return true;
+  if (filter === "known") return known.has(w.hanzi);
+  if (filter === "marked") return marked.has(w.hanzi) && !known.has(w.hanzi);
+  return !known.has(w.hanzi);
+}
+
 function build(shuffle) {
+  clearUndo();
   const filter = $("filter").value;
   const group = filter.startsWith("g:") ? filter.slice(2) : null;
   let list = group ? WORDS.filter(w => groups[group].includes(w.hanzi)) : inCategory();
   $("category").disabled = !!group;
   $("deleteGroup").hidden = !group || DEFAULT_GROUPS.includes(group);
-  if ($("filter").value === "unknown") list = list.filter(w => !known.has(w.hanzi));
-  if ($("filter").value === "marked") list = list.filter(w => marked.has(w.hanzi));
+  list = list.filter(inView);
   deck = shuffle ? shuffled(list) : list;
   index = 0; flipped = false; hinted = false;
   render();
@@ -3655,8 +3666,10 @@ function render() {
   for (const id of ["prev", "next", "speak", "speakEx", "yes", "no"]) $(id).disabled = !w;
   if (!w) {
     $("prev").disabled = !deck.length;
-    const empty = !deck.length && ($("filter").value === "marked" || $("filter").value.startsWith("g:"));
-    $("card").replaceChildren(el("meaning", empty ? "담은 단어가 없어요" : "🎉 다 봤어요"),
+    const filter = $("filter").value;
+    const group = filter.startsWith("g:") ? groups[filter.slice(2)] : null;
+    const empty = !deck.length && (filter === "marked" || filter === "known" || (group && !group.length));
+    $("card").replaceChildren(el("meaning", empty ? "아직 담긴 단어가 없어요" : "🎉 다 봤어요"),
       el("hint", empty ? "범위를 바꾸고 '몰라요'나 분류 버튼을 누르면 여기에 모여요" : "카드를 누르면 다시 시작해요"));
     return;
   }
@@ -3790,18 +3803,50 @@ function flip() {
   render();
 }
 
+let lastMark = null;
+
 function mark(isKnown) {
   const w = deck[index];
   if (!w) return;
+  lastMark = { word: w, known: known.has(w.hanzi), marked: marked.has(w.hanzi) };
+  $("undo").disabled = false;
+  $("undo").textContent = `↩ 되돌리기 (${w.hanzi})`;
   if (isKnown) { known.add(w.hanzi); marked.delete(w.hanzi); }
-  else {
-    known.delete(w.hanzi);
-    marked.add(w.hanzi);
-    // 모르는 단어는 몇 장 뒤에 한 번 더 나온다 (이미 대기 중이면 중복 추가하지 않음)
-    if (!deck.includes(w, index + 1)) deck.splice(index + 4, 0, w);
+  else { known.delete(w.hanzi); marked.add(w.hanzi); }
+  save();
+  if (!inView(w)) {
+    // 이 보기에 더는 속하지 않으면 덱에서 뺀다
+    index -= deck.slice(0, index).filter(x => x === w).length;
+    deck = deck.filter(x => x !== w);
+    flipped = false; hinted = false;
+    render();
+    return;
+  }
+  // 모르는 단어는 몇 장 뒤에 한 번 더 나온다 (이미 대기 중이면 중복 추가하지 않음)
+  if (!isKnown && !deck.includes(w, index + 1)) deck.splice(index + 4, 0, w);
+  move(1);
+}
+
+function undo() {
+  if (!lastMark) return;
+  const { word } = lastMark;
+  for (const [set, had] of [[known, lastMark.known], [marked, lastMark.marked]]) {
+    if (had) set.add(word.hanzi); else set.delete(word.hanzi);
   }
   save();
-  move(1);
+  lastMark = null;
+  clearUndo();
+  index -= deck.slice(0, index).filter(x => x === word).length;
+  deck = deck.filter(x => x !== word);
+  deck.splice(index, 0, word);
+  flipped = false; hinted = false;
+  render();
+}
+
+function clearUndo() {
+  lastMark = null;
+  $("undo").disabled = true;
+  $("undo").textContent = "↩ 되돌리기";
 }
 
 function speak(sentence) {
@@ -3831,6 +3876,7 @@ $("next").onclick = () => move(1);
 $("speak").onclick = () => speak(false);
 $("speakEx").onclick = () => speak(true);
 $("yes").onclick = () => mark(true);
+$("undo").onclick = undo;
 $("no").onclick = () => mark(false);
 
 // confirm()이 막힌 환경이 있어 두 번 눌러 확인한다
