@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>중국어 회화 플래시카드</title>
+<meta name="claude:search" content="중국어 회화 기초 단어를 외우는 플래시카드 단어장. 카드를 뒤집어 병음과 뜻을 확인하고, 발음을 듣고, 아는 단어와 모르는 단어를 나눠 복습합니다.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#1f2328; --sub:#6b7280; --line:#e3dfd6; --accent:#c0392b; --ok:#2e7d4f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#15171a; --card:#202329; --ink:#eceef1; --sub:#9aa1ac; --line:#343942; --accent:#ff7b6b; --ok:#5fcf8e; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif; }
+  main { max-width:480px; margin:0 auto; padding:20px 16px 32px; }
+  h1 { font-size:20px; margin:0 0 14px; }
+  .controls { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+  select, button { font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; cursor:pointer; }
+  button:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .status { display:flex; justify-content:space-between; color:var(--sub); font-size:13px; margin:4px 2px 8px; }
+  #card { width:100%; min-height:300px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; border-radius:18px; padding:24px; text-align:center; }
+  .hanzi { font-size:56px; line-height:1.2; font-family:"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; }
+  .pinyin { font-size:22px; color:var(--accent); }
+  .meaning { font-size:28px; }
+  .hint, .tag { font-size:13px; color:var(--sub); }
+  .row { display:grid; gap:8px; margin-top:10px; }
+  .two { grid-template-columns:1fr 1fr; }
+  .three { grid-template-columns:1fr 1fr 1fr; }
+  #no { border-color:var(--accent); color:var(--accent); }
+  #yes { border-color:var(--ok); color:var(--ok); }
+  #note { font-size:13px; color:var(--sub); min-height:18px; margin-top:10px; text-align:center; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>중국어 회화 플래시카드</h1>
+  <div class="controls">
+    <select id="category" aria-label="주제"></select>
+    <select id="mode" aria-label="문제 방향">
+      <option value="zh">중국어 → 뜻</option>
+      <option value="ko">뜻 → 중국어</option>
+    </select>
+    <select id="filter" aria-label="범위">
+      <option value="all">전체 단어</option>
+      <option value="unknown">못 외운 단어만</option>
+    </select>
+    <button id="shuffle">섞어서 다시 시작</button>
+  </div>
+
+  <div class="status"><span id="progress"></span><span id="known"></span></div>
+  <button id="card" aria-live="polite"></button>
+  <div class="row three">
+    <button id="prev">← 이전</button>
+    <button id="speak">🔊 발음</button>
+    <button id="next">다음 →</button>
+  </div>
+  <div class="row two">
+    <button id="no">몰라요 (1)</button>
+    <button id="yes">알아요 (2)</button>
+  </div>
+  <div class="row"><button id="reset">학습 기록 초기화</button></div>
+  <div id="note"></div>
+</main>
+
+<script>
+// 주제별 단어: "한자|병음|뜻"
+const DATA = {
+  "인사": ["你好|nǐ hǎo|안녕하세요","您好|nín hǎo|안녕하세요 (높임)","早上好|zǎoshang hǎo|좋은 아침이에요","晚安|wǎn'ān|잘 자요","再见|zàijiàn|안녕히 가세요","谢谢|xièxie|감사합니다","不客气|bú kèqi|천만에요","对不起|duìbuqǐ|미안합니다","没关系|méi guānxi|괜찮아요","请问|qǐngwèn|말씀 좀 여쭐게요","好久不见|hǎojiǔ bú jiàn|오랜만이에요","很高兴认识你|hěn gāoxìng rènshi nǐ|만나서 반가워요"],
+  "기본 표현": ["是|shì|네, ~이다","不是|bú shì|아니요, ~이 아니다","好的|hǎo de|좋아요, 알겠어요","可以|kěyǐ|돼요, 괜찮아요","不行|bùxíng|안 돼요","知道|zhīdào|알아요","不知道|bù zhīdào|몰라요","我听不懂|wǒ tīng bu dǒng|못 알아듣겠어요","请再说一遍|qǐng zài shuō yí biàn|다시 한번 말해 주세요","请说慢一点|qǐng shuō màn yìdiǎn|천천히 말해 주세요","等一下|děng yíxià|잠깐만요","没问题|méi wèntí|문제없어요"],
+  "사람·대명사": ["我|wǒ|나","你|nǐ|너, 당신","他|tā|그","她|tā|그녀","我们|wǒmen|우리","朋友|péngyou|친구","老师|lǎoshī|선생님","学生|xuésheng|학생","爸爸|bàba|아빠","妈妈|māma|엄마","韩国人|Hánguórén|한국인","中国人|Zhōngguórén|중국인"],
+  "질문": ["什么|shénme|무엇","谁|shéi|누구","哪里|nǎlǐ|어디","什么时候|shénme shíhou|언제","为什么|wèi shénme|왜","怎么|zěnme|어떻게","多少|duōshao|얼마, 몇","几点|jǐ diǎn|몇 시","你叫什么名字？|nǐ jiào shénme míngzi?|이름이 뭐예요?","这是什么？|zhè shì shénme?|이게 뭐예요?"],
+  "숫자·시간": ["一|yī|1, 하나","二|èr|2, 둘","三|sān|3, 셋","四|sì|4, 넷","五|wǔ|5, 다섯","六|liù|6, 여섯","七|qī|7, 일곱","八|bā|8, 여덟","九|jiǔ|9, 아홉","十|shí|10, 열","百|bǎi|100, 백","两个|liǎng ge|두 개","今天|jīntiān|오늘","明天|míngtiān|내일","昨天|zuótiān|어제","现在|xiànzài|지금"],
+  "식당": ["服务员|fúwùyuán|종업원","菜单|càidān|메뉴판","我要这个|wǒ yào zhège|이걸로 주세요","好吃|hǎochī|맛있어요","水|shuǐ|물","茶|chá|차","咖啡|kāfēi|커피","米饭|mǐfàn|쌀밥","面条|miàntiáo|국수","不要香菜|bú yào xiāngcài|고수 빼 주세요","太辣了|tài là le|너무 매워요","买单|mǎidān|계산할게요"],
+  "쇼핑": ["多少钱？|duōshao qián?|얼마예요?","太贵了|tài guì le|너무 비싸요","便宜一点|piányi yìdiǎn|좀 깎아 주세요","这个|zhège|이것","那个|nàge|저것","我看看|wǒ kànkan|좀 둘러볼게요","可以试一下吗？|kěyǐ shì yíxià ma?|입어 봐도 돼요?","可以刷卡吗？|kěyǐ shuā kǎ ma?|카드 돼요?","现金|xiànjīn|현금","不要了|bú yào le|안 살게요"],
+  "길·교통": ["洗手间在哪里？|xǐshǒujiān zài nǎlǐ?|화장실이 어디예요?","地铁站|dìtiězhàn|지하철역","出租车|chūzūchē|택시","机场|jīchǎng|공항","酒店|jiǔdiàn|호텔","左转|zuǒ zhuǎn|좌회전","右转|yòu zhuǎn|우회전","一直走|yìzhí zǒu|직진하세요","远|yuǎn|멀다","近|jìn|가깝다","请帮帮我|qǐng bāngbang wǒ|도와주세요"]
+};
+
+const WORDS = Object.entries(DATA).flatMap(([category, list]) =>
+  list.map(s => { const [hanzi, pinyin, meaning] = s.split("|"); return { category, hanzi, pinyin, meaning }; }));
+
+const KEY = "zh-flashcards-known";
+const $ = id => document.getElementById(id);
+let known = new Set();
+try { known = new Set(JSON.parse(localStorage.getItem(KEY)) || []); } catch {}
+let deck = [], index = 0, flipped = false;
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify([...known])); }
+  catch { $("note").textContent = "이 브라우저에서는 학습 기록이 저장되지 않아요."; }
+}
+
+function shuffled(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function inCategory() {
+  const c = $("category").value;
+  return WORDS.filter(w => !c || w.category === c);
+}
+
+function build(shuffle) {
+  let list = inCategory();
+  if ($("filter").value === "unknown") list = list.filter(w => !known.has(w.hanzi));
+  deck = shuffle ? shuffled(list) : list;
+  index = 0; flipped = false;
+  render();
+}
+
+function el(cls, text) {
+  const d = document.createElement("span");
+  d.className = cls; d.textContent = text;
+  return d;
+}
+
+function render() {
+  const w = deck[index];
+  const total = inCategory();
+  $("known").textContent = `외운 단어 ${total.filter(x => known.has(x.hanzi)).length} / ${total.length}`;
+  $("progress").textContent = w ? `${index + 1} / ${deck.length}` : "끝";
+  for (const id of ["prev", "next", "speak", "yes", "no"]) $(id).disabled = !w;
+  if (!w) {
+    $("prev").disabled = !deck.length;
+    $("card").replaceChildren(el("meaning", "🎉 다 봤어요"), el("hint", "카드를 누르면 다시 시작해요"));
+    return;
+  }
+  const zhFirst = $("mode").value === "zh";
+  const parts = [el("tag", w.category)];
+  if (!flipped) {
+    parts.push(zhFirst ? el("hanzi", w.hanzi) : el("meaning", w.meaning), el("hint", "눌러서 뒤집기"));
+  } else {
+    parts.push(el("hanzi", w.hanzi), el("pinyin", w.pinyin), el("meaning", w.meaning));
+  }
+  if (known.has(w.hanzi)) parts.push(el("tag", "✓ 외운 단어"));
+  $("card").replaceChildren(...parts);
+}
+
+function move(step) {
+  index = Math.max(0, Math.min(deck.length, index + step));
+  flipped = false;
+  render();
+}
+
+function flip() {
+  if (index >= deck.length) return build(true);
+  flipped = !flipped;
+  render();
+}
+
+function mark(isKnown) {
+  const w = deck[index];
+  if (!w) return;
+  if (isKnown) known.add(w.hanzi);
+  else {
+    known.delete(w.hanzi);
+    // 모르는 단어는 몇 장 뒤에 한 번 더 나온다 (이미 대기 중이면 중복 추가하지 않음)
+    if (!deck.includes(w, index + 1)) deck.splice(index + 4, 0, w);
+  }
+  save();
+  move(1);
+}
+
+function speak() {
+  const w = deck[index];
+  if (!w) return;
+  const synth = window.speechSynthesis;
+  if (!synth) { $("note").textContent = "이 브라우저는 발음 재생을 지원하지 않아요."; return; }
+  const voices = synth.getVoices();
+  const voice = voices.find(v => /^zh[-_]CN/i.test(v.lang)) || voices.find(v => /^zh/i.test(v.lang));
+  const u = new SpeechSynthesisUtterance(w.hanzi);
+  u.lang = "zh-CN"; u.rate = 0.8;
+  if (voice) u.voice = voice;
+  $("note").textContent = voices.length && !voice ? "기기에 중국어 음성이 없으면 소리가 안 나거나 어색할 수 있어요." : "";
+  synth.cancel();
+  synth.speak(u);
+}
+
+$("category").append(new Option("모든 주제", ""), ...Object.keys(DATA).map(c => new Option(c, c)));
+$("category").onchange = () => build(false);
+$("filter").onchange = () => build(false);
+$("mode").onchange = () => { flipped = false; render(); };
+$("shuffle").onclick = () => build(true);
+$("card").onclick = flip;
+$("prev").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+$("speak").onclick = speak;
+$("yes").onclick = () => mark(true);
+$("no").onclick = () => mark(false);
+
+// confirm()이 막힌 환경이 있어 두 번 눌러 확인한다
+let armed;
+$("reset").onclick = () => {
+  if (!armed) {
+    $("reset").textContent = "한 번 더 누르면 모두 지워져요";
+    armed = setTimeout(disarm, 3000);
+    return;
+  }
+  disarm();
+  known.clear(); save(); build(false);
+};
+function disarm() { clearTimeout(armed); armed = null; $("reset").textContent = "학습 기록 초기화"; }
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  // 버튼에 포커스가 있으면 Space/Enter는 버튼 기본 동작에 맡긴다
+  if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); flip(); }
+  else if (e.key === "ArrowLeft") move(-1);
+  else if (e.key === "ArrowRight") move(1);
+  else if (e.key === "1") mark(false);
+  else if (e.key === "2") mark(true);
+});
+
+window.speechSynthesis?.getVoices(); // 음성 목록 미리 불러오기
+build(false);
+</script>
+</body>
+</html>
