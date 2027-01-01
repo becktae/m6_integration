@@ -46,7 +46,8 @@
     </select>
     <select id="filter" aria-label="범위">
       <option value="all">전체 단어</option>
-      <option value="unknown">못 외운 단어만</option>
+      <option value="unknown">아직 안 외운 단어</option>
+      <option value="marked">몰라요 표시한 단어</option>
     </select>
     <button id="shuffle">섞어서 다시 시작</button>
   </div>
@@ -1108,12 +1109,18 @@ const WORDS = Object.entries(DATA).flatMap(([category, list]) =>
 
 const KEY = "zh-flashcards-known";
 const $ = id => document.getElementById(id);
-let known = new Set();
-try { known = new Set(JSON.parse(localStorage.getItem(KEY)) || []); } catch {}
+const MARK_KEY = "zh-flashcards-marked";
+function load(key) {
+  try { return new Set(JSON.parse(localStorage.getItem(key)) || []); } catch { return new Set(); }
+}
+let known = load(KEY), marked = load(MARK_KEY);
 let deck = [], index = 0, flipped = false;
 
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify([...known])); }
+  try {
+    localStorage.setItem(KEY, JSON.stringify([...known]));
+    localStorage.setItem(MARK_KEY, JSON.stringify([...marked]));
+  }
   catch { $("note").textContent = "이 브라우저에서는 학습 기록이 저장되지 않아요."; }
 }
 
@@ -1134,6 +1141,7 @@ function inCategory() {
 function build(shuffle) {
   let list = inCategory();
   if ($("filter").value === "unknown") list = list.filter(w => !known.has(w.hanzi));
+  if ($("filter").value === "marked") list = list.filter(w => marked.has(w.hanzi));
   deck = shuffle ? shuffled(list) : list;
   index = 0; flipped = false;
   render();
@@ -1148,12 +1156,14 @@ function el(cls, text) {
 function render() {
   const w = deck[index];
   const total = inCategory();
-  $("known").textContent = `외운 단어 ${total.filter(x => known.has(x.hanzi)).length} / ${total.length}`;
+  $("known").textContent = `외운 단어 ${total.filter(x => known.has(x.hanzi)).length} / ${total.length} · 모름 ${total.filter(x => marked.has(x.hanzi)).length}`;
   $("progress").textContent = w ? `${index + 1} / ${deck.length}` : "끝";
   for (const id of ["prev", "next", "speak", "speakEx", "yes", "no"]) $(id).disabled = !w;
   if (!w) {
     $("prev").disabled = !deck.length;
-    $("card").replaceChildren(el("meaning", "🎉 다 봤어요"), el("hint", "카드를 누르면 다시 시작해요"));
+    const empty = !deck.length && $("filter").value === "marked";
+    $("card").replaceChildren(el("meaning", empty ? "표시한 단어가 없어요" : "🎉 다 봤어요"),
+      el("hint", empty ? "범위를 바꾸고 '몰라요'를 누르면 여기에 모여요" : "카드를 누르면 다시 시작해요"));
     return;
   }
   const zhFirst = $("mode").value === "zh";
@@ -1164,6 +1174,7 @@ function render() {
     parts.push(el("hanzi", w.hanzi), el("pinyin", w.pinyin), el("meaning", w.meaning));
   }
   if (known.has(w.hanzi)) parts.push(el("tag", "✓ 외운 단어"));
+  if (marked.has(w.hanzi)) parts.push(el("tag", "★ 모르는 단어"));
   if (flipped) parts.push(example(w));
   $("card").replaceChildren(...parts);
 }
@@ -1190,9 +1201,10 @@ function flip() {
 function mark(isKnown) {
   const w = deck[index];
   if (!w) return;
-  if (isKnown) known.add(w.hanzi);
+  if (isKnown) { known.add(w.hanzi); marked.delete(w.hanzi); }
   else {
     known.delete(w.hanzi);
+    marked.add(w.hanzi);
     // 모르는 단어는 몇 장 뒤에 한 번 더 나온다 (이미 대기 중이면 중복 추가하지 않음)
     if (!deck.includes(w, index + 1)) deck.splice(index + 4, 0, w);
   }
@@ -1237,7 +1249,7 @@ $("reset").onclick = () => {
     return;
   }
   disarm();
-  known.clear(); save(); build(false);
+  known.clear(); marked.clear(); save(); build(false);
 };
 function disarm() { clearTimeout(armed); armed = null; $("reset").textContent = "학습 기록 초기화"; }
 
